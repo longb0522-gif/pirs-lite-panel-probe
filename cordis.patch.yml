@@ -1,0 +1,4 @@
+# pirs-panel-backend bundle patch: inserts the minimal backend host plugin.
+- insert:
+    - id: pirs-panel-backend
+      name: pirs-panel-backend
