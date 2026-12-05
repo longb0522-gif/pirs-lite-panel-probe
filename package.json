@@ -1,6 +1,6 @@
 {
   "name": "pirs-lite-panel-probe",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Temporary minimal DSHM plugin installation probe for PIRS-Lite panel validation",
   "main": "src/index.js",
   "exports": {
@@ -16,8 +16,7 @@
   },
   "dsh": {
     "client": {
-      "platform": "web",
-      "entry": "./lib/client.js"
+      "platform": "web"
     }
   }
 }
