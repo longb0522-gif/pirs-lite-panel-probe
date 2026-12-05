@@ -1,0 +1,4 @@
+# pirs-lite-panel-probe bundle patch: inserts the no-op host plugin.
+- insert:
+    - id: pirs-lite-panel-probe
+      name: pirs-lite-panel-probe
