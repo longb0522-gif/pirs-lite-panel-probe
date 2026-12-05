@@ -107,7 +107,8 @@ window.__ModuleLoader__.load({
           + 'border-radius:8px;padding:8px 10px;margin:0 0 8px')
 
         // ---- 外壳 ----
-        const section = el('section', 'box-sizing:border-box;padding:14px;color:var(--fg,inherit);font:inherit;width:100%')
+        const section = el('section', 'box-sizing:border-box;padding:14px;color:var(--fg,inherit);font:inherit;width:100%;'
+          + 'flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch')
         section.setAttribute('aria-label', 'PIRS 投资面板')
 
         const head = el('div', 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px')
@@ -456,7 +457,10 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      return React.createElement('div', { ref: rootRef })
+      return React.createElement('div', {
+        ref: rootRef,
+        style: { height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' },
+      })
     }
 
     return {
