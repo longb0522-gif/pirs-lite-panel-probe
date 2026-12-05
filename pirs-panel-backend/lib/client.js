@@ -430,6 +430,9 @@ window.__ModuleLoader__.load({
               controller = null
             }
             reqSeq += 1
+            // 被取消的旧请求其 finally 已因 reqSeq 失配而跳过，这里补回按钮状态，
+            // 否则切到「已缓存」入口时不会再触发 load，刷新会永久 disabled。
+            refresh.disabled = false
           }
           currentTab = key
           setActiveTab(key)
