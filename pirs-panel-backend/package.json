@@ -1,0 +1,23 @@
+{
+  "name": "pirs-panel-backend",
+  "version": "0.1.0",
+  "description": "S16-C2-B minimal backend: GET /api/pirs-panel/summary (read-only portfolio_summary). No data write, no shell, no arbitrary SQL.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./lib/client.js"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "dependencies": {}
+}
