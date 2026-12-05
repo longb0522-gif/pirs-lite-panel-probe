@@ -38,6 +38,26 @@ window.__ModuleLoader__.load({
 
     const text = (v) => (isNil(v) ? '—' : String(v))
 
+    const SEC_TYPE_LABEL = {
+      fund: '基金', stock: '股票', etf: 'ETF', money: '货币类', synthetic: '合成资产',
+    }
+    const secTypeText = (v) => {
+      if (isNil(v)) return '—'
+      return SEC_TYPE_LABEL[v] ? SEC_TYPE_LABEL[v] : (String(v) + '（未知类型）')
+    }
+    const QUALITY_TEXT = {
+      unverified_zero: '零值未核实（不代表确认为 0）',
+      recorded_unverified: '有记录值，来源未核验',
+      unknown: '未知',
+    }
+    const qualityText = (v) => (isNil(v) ? '未知' : (QUALITY_TEXT[v] || (String(v) + '（未知质量）')))
+    const lockText = (v) => {
+      const n = Number(v)
+      if (n === 0) return '未锁定'
+      if (n === 1) return '已锁定'
+      return '未知'
+    }
+
     const cashText = (cash) => {
       if (!cash || typeof cash !== 'object') return '—'
       const amount = money(cash.amount)
@@ -192,6 +212,8 @@ window.__ModuleLoader__.load({
 
             const badges = el('div', 'margin:0 0 4px')
             badges.appendChild(badge(r.cost_quality || 'unknown'))
+            badges.appendChild(badge('类型:' + secTypeText(r.security_type),
+              r.security_type === 'synthetic' ? 'danger' : undefined))
             if (r.identity_status) {
               badges.appendChild(badge(r.identity_status,
                 r.identity_status === 'collision' ? 'danger'
@@ -206,6 +228,9 @@ window.__ModuleLoader__.load({
             kv(dl, '确认份额', text(r.confirmed_shares))
             kv(dl, '估算份额', text(r.estimated_shares))
             kv(dl, '报告份额', text(r.reported_shares))
+            kv(dl, '证券类型', secTypeText(r.security_type))
+            kv(dl, '身份ID', text(r.identity_id))
+            kv(dl, '身份状态', text(r.identity_status))
             kv(dl, '成本(正式)', money(r.cost_amount))
             kv(dl, '成本(报告)', money(r.reported_cost_amount))
             kv(dl, '市值', money(r.market_value))
@@ -269,6 +294,8 @@ window.__ModuleLoader__.load({
             { k: 'market_value', label: '市值' },
             { k: 'unrealized', label: '浮动盈亏' },
             { k: 'note', label: '口径', v: (x) => text(x.note) },
+            { k: 'realized_pnl_raw', label: '已实现(原始)', v: (x) => text(x.realized_pnl_raw) },
+            { k: 'realized_pnl_quality', label: '已实现质量', v: (x) => qualityText(x.realized_pnl_quality) },
           ])))
 
           heading3('参考盈亏（derived，' + (Array.isArray(sec.derived_scope) ? sec.derived_scope.length : 0) + '）')
@@ -279,6 +306,8 @@ window.__ModuleLoader__.load({
             { k: 'market_value', label: '市值' },
             { k: 'ref_pnl', label: '参考盈亏' },
             { k: 'note', label: '口径', v: (x) => text(x.note) },
+            { k: 'realized_pnl_raw', label: '已实现(原始)', v: (x) => text(x.realized_pnl_raw) },
+            { k: 'realized_pnl_quality', label: '已实现质量', v: (x) => qualityText(x.realized_pnl_quality) },
           ])))
 
           heading3('估算/在途（estimated，不参与正式盈亏，' + (Array.isArray(sec.estimated_positions) ? sec.estimated_positions.length : 0) + '）')
@@ -289,6 +318,8 @@ window.__ModuleLoader__.load({
             { k: 'estimated_shares', label: '估算份额' },
             { k: 'pending_amount', label: '在途金额' },
             { k: 'note', label: '说明', v: (x) => text(x.note) },
+            { k: 'realized_pnl_raw', label: '已实现(原始)', v: (x) => text(x.realized_pnl_raw) },
+            { k: 'realized_pnl_quality', label: '已实现质量', v: (x) => qualityText(x.realized_pnl_quality) },
           ])))
 
           heading3('待确认交易（' + (Array.isArray(sec.pending_transactions) ? sec.pending_transactions.length : 0) + '）')
@@ -298,6 +329,9 @@ window.__ModuleLoader__.load({
             { k: 'txn_kind', label: '方向', v: (x) => text(x.txn_kind) },
             { k: 'amount', label: '金额' },
             { k: 'note', label: '说明', v: (x) => text(x.note) },
+            { k: 'fee_raw', label: '费用(原始)', v: (x) => text(x.fee_raw) },
+            { k: 'fee_quality', label: '费用质量', v: (x) => qualityText(x.fee_quality) },
+            { k: 'fee_locked', label: '费用锁定', v: (x) => lockText(x.fee_locked) },
           ])))
 
           heading3('未估值项目（' + (Array.isArray(sec.unvalued_items) ? sec.unvalued_items.length : 0) + '）')
@@ -307,7 +341,23 @@ window.__ModuleLoader__.load({
             { k: 'reason', label: '原因', v: (x) => text(x.reason) },
           ])))
 
-          content.appendChild(note('已实现收益（realized_pnl）：后端未暴露，状态未知。'
+          const q = data.quality && typeof data.quality === 'object' ? data.quality : {}
+          const rp = q.realized_pnl && typeof q.realized_pnl === 'object' ? q.realized_pnl : {}
+          const fee = q.fee && typeof q.fee === 'object' ? q.fee : {}
+          const td = q.trade_date && typeof q.trade_date === 'object' ? q.trade_date : {}
+          const qbox = el('div', 'margin:14px 0 0;padding:8px 10px;border:1px dashed var(--border,rgba(127,127,127,.4));border-radius:8px;font-size:12px;line-height:1.6')
+          const qt = el('div', 'font-weight:600;margin:0 0 4px')
+          qt.textContent = '数据质量汇总'
+          qbox.appendChild(qt)
+          const qline = (t) => { const p = el('div', 'opacity:.85'); p.textContent = t; qbox.appendChild(p) }
+          qline('已实现收益：总 ' + text(rp.total) + ' / 零 ' + text(rp.zero) + ' / 非零 ' + text(rp.nonzero)
+            + ' / 缺失 ' + text(rp.missing) + ' / 质量 ' + qualityText(rp.quality))
+          qline('费用：总 ' + text(fee.total) + ' / 零 ' + text(fee.zero) + ' / 非零 ' + text(fee.nonzero)
+            + ' / 缺失 ' + text(fee.missing) + ' / 质量 ' + qualityText(fee.quality)
+            + ' / 未锁定 ' + text(fee.unlocked) + ' / 已锁定 ' + text(fee.locked))
+          qline('日期缺失：' + text(td.null_count) + ' 条交易流水日期缺失，XIRR/TWR 暂不可计算。')
+          content.appendChild(qbox)
+          content.appendChild(note('已实现收益仅展示原始值与质量标记，未完成来源核验；'
             + 'derived 的 ref_pnl 只是参考口径，不是已实现收益。'))
         }
 
