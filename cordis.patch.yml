@@ -1,4 +1,4 @@
-# pirs-panel-backend bundle patch: inserts the minimal backend host plugin.
+# pirs-lite-panel-probe bundle patch: inserts the no-op host plugin.
 - insert:
-    - id: pirs-panel-backend
-      name: pirs-panel-backend
+    - id: pirs-lite-panel-probe
+      name: pirs-lite-panel-probe
