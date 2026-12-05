@@ -92,6 +92,44 @@ async function handleSummary(req, res) {
   }
 }
 
+// 固定命令的只读处理器：每个 HTTP 请求只执行一条固定 CLI 命令，
+// 复用同一 validateLoopback / Python 桥 / 串行队列 / 8s+12s 超时 / 64KB 限长。
+async function handleRead(req, res, command) {
+  if (req.method !== 'GET') {
+    res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
+    res.end('method not allowed')
+    return
+  }
+  if (pending >= MAX_PENDING) {
+    sendJson(res, 503, { ok: false, error: 'busy' })
+    return
+  }
+  pending += 1
+  const run = chain.then(() => runLedger(command))
+  chain = run.then(() => {}, () => {})
+  try {
+    const stdout = await run
+    const data = JSON.parse(stdout)
+    sendJson(res, 200, data)
+  } catch (_err) {
+    sendJson(res, 502, { ok: false, error: command + ' unavailable' })
+  } finally {
+    pending -= 1
+  }
+}
+
+function handlePositions(req, res) {
+  return handleRead(req, res, 'positions_list')
+}
+
+function handlePnl(req, res) {
+  return handleRead(req, res, 'pnl_report')
+}
+
+function handleCash(req, res) {
+  return handleRead(req, res, 'cash_summary')
+}
+
 export function apply(ctx) {
   ctx.inject(['webServer'], (scope) => {
     scope.effect(() => scope.webServer.register({
@@ -100,5 +138,26 @@ export function apply(ctx) {
       auth: 'required',
       handler: handleSummary,
     }), 'pirs-panel: summary route')
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: '/api/pirs-panel/positions',
+      auth: 'required',
+      handler: handlePositions,
+    }), 'pirs-panel: positions route')
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: '/api/pirs-panel/pnl',
+      auth: 'required',
+      handler: handlePnl,
+    }), 'pirs-panel: pnl route')
+
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: '/api/pirs-panel/cash',
+      auth: 'required',
+      handler: handleCash,
+    }), 'pirs-panel: cash route')
   })
 }
