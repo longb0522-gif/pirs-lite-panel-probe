@@ -14,6 +14,7 @@ export const name = 'pirs-panel-backend'
 
 const LEDGER_CLI = '/storage/Users/currentUser/DSHM/股市和基金/Portfolio_Ledger/scripts/ledger_cli.py'
 const MARKET_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_market.py'
+const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/strategy_screen.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
 const ARGV_SEP = '\u001f'
@@ -249,6 +250,34 @@ function handleFundnav(req, res) {
     'fundnav:' + uniq.join(','), 5 * 60 * 1000)
 }
 
+function handleKline(req, res) {
+  if (!methodGet(req, res)) return
+  let code = ''
+  let n = 240
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    code = String(u.searchParams.get('code') || '').trim()
+    const rawN = Number(u.searchParams.get('n') || 240)
+    if (Number.isFinite(rawN)) n = Math.max(60, Math.min(640, Math.trunc(rawN)))
+  } catch { /* ignore */ }
+  if (!SYMBOL_RE.test(code)) return sendJson(res, 400, { ok: false, error: 'code invalid' })
+  return handleMarket(req, res, [MARKET_CLI, 'kline', code, String(n)],
+    'kline:' + code + ':' + n, 60 * 1000)
+}
+
+function handleScreen(req, res) {
+  if (!methodGet(req, res)) return
+  let strategy = ''
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    strategy = String(u.searchParams.get('strategy') || '').trim()
+  } catch { /* ignore */ }
+  if (!['macd', 'bpr', 'overnight'].includes(strategy)) {
+    return sendJson(res, 400, { ok: false, error: 'strategy invalid' })
+  }
+  return handleMarket(req, res, [SCREEN_CLI, strategy], 'screen:' + strategy, 5 * 60 * 1000)
+}
+
 // 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。
 async function handleStrategies(req, res) {
   if (!methodGet(req, res)) return
@@ -368,5 +397,7 @@ export function apply(ctx) {
     route('/api/pirs-panel/market/sectors', handleSectors)
     route('/api/pirs-panel/market/minute', handleMinute)
     route('/api/pirs-panel/market/fundnav', handleFundnav)
+    route('/api/pirs-panel/market/kline', handleKline)
+    route('/api/pirs-panel/screen', handleScreen)
   })
 }
