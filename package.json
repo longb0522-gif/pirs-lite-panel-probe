@@ -1,7 +1,7 @@
 {
   "name": "pirs-panel-backend",
-  "version": "0.4.0",
-  "description": "PIRS read-only panel C6: five top tabs (market/watch/strategy/sector/portfolio) with index cards + 30-day close line, watchlist quotes via LIMITED sources, strategy confirmation cards, sector rankings, and the original ledger views. Backend: fixed-script bridge + short TTL cache; market routes via PIRS_Lite/scripts/panel_market.py. Timeouts: backend 25s, client 40s.",
+  "version": "0.5.0",
+  "description": "PIRS read-only panel C6.1: five tabs (market/watch/strategy/sector/portfolio), intraday minute chart with EM fallback, watchlist stock/ETF/fund quotes, sector fund-flow + leaders, sample-backtest strategy ranking, and ledger views. Backend fixed-script bridge + TTL cache; market via panel_market.py, stats via strategy_stats.py.",
   "type": "module",
   "main": "src/index.js",
   "exports": {

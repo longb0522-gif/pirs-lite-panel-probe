@@ -15,6 +15,7 @@ export const name = 'pirs-panel-backend'
 const LEDGER_CLI = '/storage/Users/currentUser/DSHM/股市和基金/Portfolio_Ledger/scripts/ledger_cli.py'
 const MARKET_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_market.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
+const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
 const ARGV_SEP = '\u001f'
 const TIMEOUT_SEC = 25
 const MAX_STDOUT_BYTES = 256 * 1024
@@ -23,6 +24,7 @@ const MAX_PENDING = 8
 const SYMBOL_RE = /^(sh|sz|bj)\d{6}$/
 const SECTOR_KINDS = new Set(['industry', 'concept', 'region'])
 const SECTOR_ORDERS = new Set(['desc', 'asc'])
+const FUND_CODE_RE = /^\d{6}$/
 
 // 串行：单核环境，同一时刻只允许一个数据库/网络读取任务；队列上限（执行中+排队中）。
 let chain = Promise.resolve()
@@ -218,6 +220,35 @@ function handleSectors(req, res) {
     'sectors:' + kind + ':' + order, 5 * 60 * 1000)
 }
 
+function handleMinute(req, res) {
+  if (!methodGet(req, res)) return
+  let code = ''
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    code = String(u.searchParams.get('code') || '').trim()
+  } catch { /* ignore */ }
+  if (!SYMBOL_RE.test(code)) return sendJson(res, 400, { ok: false, error: 'code invalid' })
+  return handleMarket(req, res, [MARKET_CLI, 'minute', code], 'minute:' + code, 30 * 1000)
+}
+
+function handleFundnav(req, res) {
+  if (!methodGet(req, res)) return
+  let codes = []
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    codes = String(u.searchParams.get('codes') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  } catch { /* ignore */ }
+  if (codes.length === 0) return sendJson(res, 400, { ok: false, error: 'codes empty' })
+  if (codes.length > 10) return sendJson(res, 400, { ok: false, error: 'codes > 10' })
+  if (codes.some((c) => !FUND_CODE_RE.test(c))) return sendJson(res, 400, { ok: false, error: 'invalid codes' })
+  const uniq = Array.from(new Set(codes))
+  return handleMarket(req, res, [MARKET_CLI, 'fundnav', ...uniq],
+    'fundnav:' + uniq.join(','), 5 * 60 * 1000)
+}
+
 // 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。
 async function handleStrategies(req, res) {
   if (!methodGet(req, res)) return
@@ -281,6 +312,41 @@ async function handleStrategies(req, res) {
   }
 }
 
+// 策略回测快照：只读本地 JSON（由 strategy_stats.py 生成）；不存在时返回 available:false。
+async function handleStrategyStats(req, res) {
+  if (!methodGet(req, res)) return
+  let force = false
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    force = u.searchParams.get('force') === '1'
+  } catch { /* ignore */ }
+  if (!force) {
+    const hit = cacheGet('strategyStats')
+    if (hit) { sendJson(res, 200, hit); return }
+  }
+  const release = enterQueue(res)
+  if (!release) return
+  try {
+    const raw = await readFile(STRATEGY_STATS, 'utf8')
+    const parsed = JSON.parse(raw)
+    const data = { ok: true, available: true, ...parsed }
+    cacheSet('strategyStats', data, 60 * 1000)
+    sendJson(res, 200, data)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      sendJson(res, 200, {
+        ok: true,
+        available: false,
+        note: '尚未生成策略回测快照（PIRS_Lite/data/strategy_stats.json）。',
+      })
+    } else {
+      sendJson(res, 502, { ok: false, error: 'strategy stats unavailable', detail: String(err).slice(0, 200) })
+    }
+  } finally {
+    release()
+  }
+}
+
 export function apply(ctx) {
   ctx.inject(['webServer'], (scope) => {
     const route = (path, handler) => {
@@ -296,8 +362,11 @@ export function apply(ctx) {
     route('/api/pirs-panel/pnl', (req, res) => handleRead(req, res, 'pnl_report'))
     route('/api/pirs-panel/cash', (req, res) => handleRead(req, res, 'cash_summary'))
     route('/api/pirs-panel/strategies', handleStrategies)
+    route('/api/pirs-panel/strategy-stats', handleStrategyStats)
     route('/api/pirs-panel/market/indices', handleIndices)
     route('/api/pirs-panel/market/quotes', handleQuotes)
     route('/api/pirs-panel/market/sectors', handleSectors)
+    route('/api/pirs-panel/market/minute', handleMinute)
+    route('/api/pirs-panel/market/fundnav', handleFundnav)
   })
 }
