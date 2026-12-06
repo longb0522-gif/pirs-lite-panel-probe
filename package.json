@@ -1,19 +1,13 @@
 {
-  "name": "pirs-lite-panel-probe",
-  "version": "0.1.0",
-  "description": "Temporary minimal DSHM plugin installation probe for PIRS-Lite panel validation",
-  "type": "commonjs",
+  "name": "pirs-panel-backend",
+  "version": "0.2.0",
+  "description": "PIRS read-only panel: summary/positions/pnl/cash routes + four-tab list-first client (C5-B4). No data write, no shell, no arbitrary SQL.",
+  "type": "module",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./client": "./lib/client.js"
   },
-  "files": [
-    "src/",
-    "lib/",
-    "public/",
-    "cordis.patch.yml"
-  ],
   "engines": {
     "dsh": ">=0.2.2-rc.1"
   },
@@ -24,5 +18,11 @@
     "client": {
       "platform": "web"
     }
-  }
+  },
+  "dependencies": {},
+  "files": [
+    "src/",
+    "lib/",
+    "cordis.patch.yml"
+  ]
 }

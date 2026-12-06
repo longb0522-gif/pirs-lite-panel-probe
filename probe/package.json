@@ -1,13 +1,19 @@
 {
-  "name": "pirs-panel-backend",
+  "name": "pirs-lite-panel-probe",
   "version": "0.1.0",
-  "description": "S16-C2-B minimal backend: GET /api/pirs-panel/summary (read-only portfolio_summary). No data write, no shell, no arbitrary SQL.",
-  "type": "module",
+  "description": "Temporary minimal DSHM plugin installation probe for PIRS-Lite panel validation",
+  "type": "commonjs",
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
     "./client": "./lib/client.js"
   },
+  "files": [
+    "src/",
+    "lib/",
+    "public/",
+    "cordis.patch.yml"
+  ],
   "engines": {
     "dsh": ">=0.2.2-rc.1"
   },
@@ -18,6 +24,5 @@
     "client": {
       "platform": "web"
     }
-  },
-  "dependencies": {}
+  }
 }
