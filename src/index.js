@@ -8,7 +8,7 @@ export const name = 'pirs-panel-backend'
 
 const LEDGER_CLI = '/storage/Users/currentUser/DSHM/股市和基金/Portfolio_Ledger/scripts/ledger_cli.py'
 const ARGV_SEP = '\u001f'
-const TIMEOUT_SEC = 8
+const TIMEOUT_SEC = 25
 const MAX_STDOUT_BYTES = 64 * 1024
 const MAX_PENDING = 4
 
@@ -48,7 +48,7 @@ async function runLedger(command) {
     + `&timeout=${TIMEOUT_SEC}&argv=${encodeURIComponent(argv)}`
   const ac = new AbortController()
   // 外层等待 > 桥端 8s（桥端会 kill python 并回 124）；12s 留 4s 余量防桥 HTTP 层拖尾。
-  const timer = setTimeout(() => ac.abort(), (TIMEOUT_SEC + 4) * 1000)
+  const timer = setTimeout(() => ac.abort(), (TIMEOUT_SEC + 6) * 1000)
   try {
     const resp = await fetch(url, { signal: ac.signal })
     const raw = await resp.json()
@@ -86,7 +86,8 @@ async function handleSummary(req, res) {
     const data = JSON.parse(stdout)
     sendJson(res, 200, data)
   } catch (_err) {
-    sendJson(res, 502, { ok: false, error: 'summary unavailable' })
+    const detail = String(_err).slice(0, 200)
+    sendJson(res, 502, { ok: false, error: 'summary unavailable', detail: detail })
   } finally {
     pending -= 1
   }
@@ -112,7 +113,8 @@ async function handleRead(req, res, command) {
     const data = JSON.parse(stdout)
     sendJson(res, 200, data)
   } catch (_err) {
-    sendJson(res, 502, { ok: false, error: command + ' unavailable' })
+    const detail = String(_err).slice(0, 200)
+    sendJson(res, 502, { ok: false, error: command + ' unavailable', detail: detail })
   } finally {
     pending -= 1
   }
