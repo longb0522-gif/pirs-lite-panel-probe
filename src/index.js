@@ -1,20 +1,50 @@
-// pirs-panel-backend —— 最小后端：GET /api/pirs-panel/summary
-// 只读调用 Portfolio Ledger 的 portfolio_summary 命令（经认证 loopback Python 桥）。
-// 无任意命令/路径/SQL，无 shell，无写库。
+// pirs-panel-backend —— C6 五面板只读后端。
+// 固定脚本 + 固定命令，经认证 loopback Python 桥读取；无 shell、无任意路径/SQL、无写库。
+// 路由：
+//   GET /api/pirs-panel/summary|positions|pnl|cash      Portfolio_Ledger（原有四视图）
+//   GET /api/pirs-panel/strategies                      本地 策略确认/confirmations.jsonl（只读）
+//   GET /api/pirs-panel/market/indices                  panel_market.py indices
+//   GET /api/pirs-panel/market/quotes?symbols=a,b,c     panel_market.py quotes（≤10，严格校验）
+//   GET /api/pirs-panel/market/sectors?kind=&order=     panel_market.py sectors
+// 所有行情/板块均为 LIMITED 只读快照；不构成投资依据。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export const name = 'pirs-panel-backend'
 
 const LEDGER_CLI = '/storage/Users/currentUser/DSHM/股市和基金/Portfolio_Ledger/scripts/ledger_cli.py'
+const MARKET_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_market.py'
+const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const ARGV_SEP = '\u001f'
 const TIMEOUT_SEC = 25
-const MAX_STDOUT_BYTES = 64 * 1024
-const MAX_PENDING = 4
+const MAX_STDOUT_BYTES = 256 * 1024
+const MAX_PENDING = 8
 
-// 串行：单核环境，同一时刻只允许一个数据库读取任务；队列上限 MAX_PENDING（执行中+排队中）。
+const SYMBOL_RE = /^(sh|sz|bj)\d{6}$/
+const SECTOR_KINDS = new Set(['industry', 'concept', 'region'])
+const SECTOR_ORDERS = new Set(['desc', 'asc'])
+
+// 串行：单核环境，同一时刻只允许一个数据库/网络读取任务；队列上限（执行中+排队中）。
 let chain = Promise.resolve()
 let pending = 0
+
+// 只缓存成功结果，避免把一次失败放大成整段时间的不可用。
+const cache = new Map()
+
+function cacheGet(key) {
+  const hit = cache.get(key)
+  if (!hit) return null
+  if (Date.now() > hit.expiresAt) { cache.delete(key); return null }
+  return hit.data
+}
+
+function cacheSet(key, data, ttlMs) {
+  cache.set(key, { data, expiresAt: Date.now() + ttlMs })
+  if (cache.size > 64) {
+    const now = Date.now()
+    for (const [k, v] of cache) if (now > v.expiresAt) cache.delete(k)
+  }
+}
 
 // baseUrl 严格限制 loopback：仅 HTTP + 明确 IPv4(127/8)/IPv6(::1) 回环地址；
 // 拒绝公网/局域网/域名/非 HTTP/userinfo/异常 URL。校验失败抛错，不发送 token。
@@ -40,21 +70,21 @@ async function bridgeEndpoint() {
   return info
 }
 
-async function runLedger(command) {
+async function runBridge(argv) {
   const { baseUrl, token } = await bridgeEndpoint()
-  // 固定脚本 + 固定命令；无用户输入拼接，无 shell。
-  const argv = [LEDGER_CLI, command].join(ARGV_SEP)
+  if (!Array.isArray(argv) || argv.length < 2) throw new Error('bridge argv invalid')
+  if (argv.some((a) => typeof a !== 'string' || a.includes(ARGV_SEP))) throw new Error('bridge arg invalid')
+  // 固定脚本 + 固定/白名单参数；无用户输入拼接，无 shell。
   const url = `${baseUrl}/dshm-python/exec?token=${encodeURIComponent(token)}`
-    + `&timeout=${TIMEOUT_SEC}&argv=${encodeURIComponent(argv)}`
+    + `&timeout=${TIMEOUT_SEC}&argv=${encodeURIComponent(argv.join(ARGV_SEP))}`
   const ac = new AbortController()
-  // 外层等待 > 桥端 8s（桥端会 kill python 并回 124）；12s 留 4s 余量防桥 HTTP 层拖尾。
   const timer = setTimeout(() => ac.abort(), (TIMEOUT_SEC + 6) * 1000)
   try {
     const resp = await fetch(url, { signal: ac.signal })
     const raw = await resp.json()
     if (raw.ok !== true) throw new Error('bridge refused')
     const rc = (raw.rc === undefined || raw.rc === null || raw.rc === 'None') ? 0 : Number(raw.rc)
-    if (!Number.isFinite(rc) || rc !== 0) throw new Error('ledger_cli non-zero exit')
+    if (!Number.isFinite(rc) || rc !== 0) throw new Error('script non-zero exit')
     const stdout = typeof raw.stdout === 'string' ? raw.stdout : ''
     if (stdout.length > MAX_STDOUT_BYTES) throw new Error('stdout too large')
     return stdout
@@ -63,103 +93,211 @@ async function runLedger(command) {
   }
 }
 
+function parseJson(stdout) {
+  try {
+    return JSON.parse(stdout)
+  } catch {
+    throw new Error('script returned non-JSON')
+  }
+}
+
 function sendJson(res, status, obj) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(obj))
 }
 
-async function handleSummary(req, res) {
-  if (req.method !== 'GET') {
-    res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
-    res.end('method not allowed')
-    return
-  }
+function localIso() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  const off = -d.getTimezoneOffset()
+  const sign = off >= 0 ? '+' : '-'
+  const abs = Math.abs(off)
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+    + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds())
+    + sign + p(Math.floor(abs / 60)) + ':' + p(abs % 60)
+}
+
+function methodGet(req, res) {
+  if (req.method === 'GET') return true
+  res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
+  res.end('method not allowed')
+  return false
+}
+
+function enterQueue(res) {
   if (pending >= MAX_PENDING) {
     sendJson(res, 503, { ok: false, error: 'busy' })
-    return
+    return null
   }
   pending += 1
-  const run = chain.then(() => runLedger('portfolio_summary'))
-  chain = run.then(() => {}, () => {})
-  try {
-    const stdout = await run
-    const data = JSON.parse(stdout)
-    sendJson(res, 200, data)
-  } catch (_err) {
-    const detail = String(_err).slice(0, 200)
-    sendJson(res, 502, { ok: false, error: 'summary unavailable', detail: detail })
-  } finally {
-    pending -= 1
+  let released = false
+  return () => {
+    if (!released) { released = true; pending -= 1 }
   }
 }
 
-// 固定命令的只读处理器：每个 HTTP 请求只执行一条固定 CLI 命令，
-// 复用同一 validateLoopback / Python 桥 / 串行队列 / 8s+12s 超时 / 64KB 限长。
+// 固定命令的只读处理器：每个 HTTP 请求只执行一条固定 CLI 命令。
 async function handleRead(req, res, command) {
-  if (req.method !== 'GET') {
-    res.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' })
-    res.end('method not allowed')
-    return
-  }
-  if (pending >= MAX_PENDING) {
-    sendJson(res, 503, { ok: false, error: 'busy' })
-    return
-  }
-  pending += 1
-  const run = chain.then(() => runLedger(command))
+  if (!methodGet(req, res)) return
+  const release = enterQueue(res)
+  if (!release) return
+  const run = chain.then(() => runBridge([LEDGER_CLI, command]))
   chain = run.then(() => {}, () => {})
   try {
-    const stdout = await run
-    const data = JSON.parse(stdout)
+    const data = parseJson(await run)
     sendJson(res, 200, data)
   } catch (_err) {
-    const detail = String(_err).slice(0, 200)
-    sendJson(res, 502, { ok: false, error: command + ' unavailable', detail: detail })
+    sendJson(res, 502, { ok: false, error: command + ' unavailable', detail: String(_err).slice(0, 200) })
   } finally {
-    pending -= 1
+    release()
   }
 }
 
-function handlePositions(req, res) {
-  return handleRead(req, res, 'positions_list')
+// 行情/板块：同一 key 短 TTL 缓存；?force=1 时跳读缓存（仍走同一固定脚本）。
+async function handleMarket(req, res, argv, cacheKey, ttlMs) {
+  if (!methodGet(req, res)) return
+  let force = false
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    force = u.searchParams.get('force') === '1'
+  } catch { /* ignore */ }
+  if (!force) {
+    const hit = cacheGet(cacheKey)
+    if (hit) { sendJson(res, 200, hit); return }
+  }
+  const release = enterQueue(res)
+  if (!release) return
+  const run = chain.then(() => runBridge(argv))
+  chain = run.then(() => {}, () => {})
+  try {
+    const data = parseJson(await run)
+    if (data && data.ok === true) cacheSet(cacheKey, data, ttlMs)
+    sendJson(res, 200, data)
+  } catch (_err) {
+    sendJson(res, 502, { ok: false, error: 'market unavailable', detail: String(_err).slice(0, 200) })
+  } finally {
+    release()
+  }
 }
 
-function handlePnl(req, res) {
-  return handleRead(req, res, 'pnl_report')
+function handleIndices(req, res) {
+  return handleMarket(req, res, [MARKET_CLI, 'indices'], 'indices', 60 * 1000)
 }
 
-function handleCash(req, res) {
-  return handleRead(req, res, 'cash_summary')
+function handleQuotes(req, res) {
+  if (!methodGet(req, res)) return
+  let symbols = []
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    symbols = String(u.searchParams.get('symbols') || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  } catch { /* ignore */ }
+  if (symbols.length === 0) return sendJson(res, 400, { ok: false, error: 'symbols empty' })
+  if (symbols.length > 10) return sendJson(res, 400, { ok: false, error: 'symbols > 10' })
+  const bad = symbols.filter((s) => !SYMBOL_RE.test(s))
+  if (bad.length) return sendJson(res, 400, { ok: false, error: 'invalid symbols' })
+  const uniq = Array.from(new Set(symbols))
+  return handleMarket(req, res, [MARKET_CLI, 'quotes', ...uniq],
+    'quotes:' + uniq.join(','), 30 * 1000)
+}
+
+function handleSectors(req, res) {
+  if (!methodGet(req, res)) return
+  let kind = 'industry'
+  let order = 'desc'
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    kind = String(u.searchParams.get('kind') || 'industry')
+    order = String(u.searchParams.get('order') || 'desc')
+  } catch { /* ignore */ }
+  if (!SECTOR_KINDS.has(kind)) return sendJson(res, 400, { ok: false, error: 'kind invalid' })
+  if (!SECTOR_ORDERS.has(order)) return sendJson(res, 400, { ok: false, error: 'order invalid' })
+  return handleMarket(req, res, [MARKET_CLI, 'sectors', kind, order],
+    'sectors:' + kind + ':' + order, 5 * 60 * 1000)
+}
+
+// 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。
+async function handleStrategies(req, res) {
+  if (!methodGet(req, res)) return
+  let force = false
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    force = u.searchParams.get('force') === '1'
+  } catch { /* ignore */ }
+  if (!force) {
+    const hit = cacheGet('strategies')
+    if (hit) { sendJson(res, 200, hit); return }
+  }
+  const release = enterQueue(res)
+  if (!release) return
+  try {
+    const raw = await readFile(STRATEGY_JSONL, 'utf8')
+    const records = []
+    for (const line of raw.split('\n')) {
+      const t = line.trim()
+      if (!t) continue
+      let r
+      try { r = JSON.parse(t) } catch { continue }
+      if (r.record_kind !== 'confirmation') continue
+      const reviewed = r.user_review_status === 'reviewed'
+      const verbatim = r.source && r.source.kind === 'user_verbatim'
+      records.push({
+        record_id: r.record_id,
+        strategy_id: r.strategy_id,
+        version: r.version,
+        confirmed_at: r.confirmed_at,
+        name: r.security && r.security.name,
+        asset_type: r.security && r.security.asset_type,
+        timeframe: r.timeframe,
+        scope_include: (r.scope && r.scope.include) || [],
+        scope_exclude: (r.scope && r.scope.exclude) || [],
+        signal_definition: r.signal && r.signal.definition,
+        actions: r.actions || [],
+        execution_timing: r.execution_timing,
+        authorization: r.authorization,
+        user_review_status: r.user_review_status,
+        assistant_summary: r.assistant_summary,
+        source_kind: r.source && r.source.kind,
+        status: (reviewed && verbatim && !r.revoked_at) ? 'CONFIRMED' : 'UNVERIFIED',
+        revoked_at: r.revoked_at || null,
+      })
+    }
+    const data = {
+      ok: true,
+      source: '本地 策略确认/confirmations.jsonl（只读）',
+      fetched_at: localIso(),
+      count: records.length,
+      records,
+      note: '状态为页面摘要；CONFIRMED 的正式判定以 strategy_confirm_check.py 为准。',
+    }
+    cacheSet('strategies', data, 60 * 1000)
+    sendJson(res, 200, data)
+  } catch (_err) {
+    sendJson(res, 502, { ok: false, error: 'strategies unavailable', detail: String(_err).slice(0, 200) })
+  } finally {
+    release()
+  }
 }
 
 export function apply(ctx) {
   ctx.inject(['webServer'], (scope) => {
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
-      path: '/api/pirs-panel/summary',
-      auth: 'required',
-      handler: handleSummary,
-    }), 'pirs-panel: summary route')
-
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
-      path: '/api/pirs-panel/positions',
-      auth: 'required',
-      handler: handlePositions,
-    }), 'pirs-panel: positions route')
-
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
-      path: '/api/pirs-panel/pnl',
-      auth: 'required',
-      handler: handlePnl,
-    }), 'pirs-panel: pnl route')
-
-    scope.effect(() => scope.webServer.register({
-      kind: 'exact',
-      path: '/api/pirs-panel/cash',
-      auth: 'required',
-      handler: handleCash,
-    }), 'pirs-panel: cash route')
+    const route = (path, handler) => {
+      scope.effect(() => scope.webServer.register({
+        kind: 'exact',
+        path,
+        auth: 'required',
+        handler,
+      }), 'pirs-panel: ' + path)
+    }
+    route('/api/pirs-panel/summary', (req, res) => handleRead(req, res, 'portfolio_summary'))
+    route('/api/pirs-panel/positions', (req, res) => handleRead(req, res, 'positions_list'))
+    route('/api/pirs-panel/pnl', (req, res) => handleRead(req, res, 'pnl_report'))
+    route('/api/pirs-panel/cash', (req, res) => handleRead(req, res, 'cash_summary'))
+    route('/api/pirs-panel/strategies', handleStrategies)
+    route('/api/pirs-panel/market/indices', handleIndices)
+    route('/api/pirs-panel/market/quotes', handleQuotes)
+    route('/api/pirs-panel/market/sectors', handleSectors)
   })
 }
