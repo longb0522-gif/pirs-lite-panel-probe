@@ -1,6 +1,6 @@
 {
   "name": "pirs-panel-backend",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "PIRS read-only panel C6.2: five tabs (market/watch/strategy/sector/portfolio), intraday + daily K-line detail, one-click strategy screens with add-to-watch, grouped watchlist, sector fund-flow/leaders, sample-backtest ranking. Backend fixed-script bridge + TTL cache.",
   "type": "module",
   "main": "src/index.js",
