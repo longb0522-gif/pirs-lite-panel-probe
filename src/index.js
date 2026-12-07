@@ -184,7 +184,7 @@ async function handleMarket(req, res, argv, cacheKey, ttlMs) {
 }
 
 function handleIndices(req, res) {
-  return handleMarket(req, res, [MARKET_CLI, 'indices'], 'indices', 60 * 1000)
+  return handleMarket(req, res, [MARKET_CLI, 'indices'], 'indices', 120 * 1000)
 }
 
 function handleQuotes(req, res) {
@@ -203,7 +203,7 @@ function handleQuotes(req, res) {
   if (bad.length) return sendJson(res, 400, { ok: false, error: 'invalid symbols' })
   const uniq = Array.from(new Set(symbols))
   return handleMarket(req, res, [MARKET_CLI, 'quotes', ...uniq],
-    'quotes:' + uniq.join(','), 30 * 1000)
+    'quotes:' + uniq.join(','), 60 * 1000)
 }
 
 function handleSectors(req, res) {
@@ -247,7 +247,7 @@ function handleFundnav(req, res) {
   if (codes.some((c) => !FUND_CODE_RE.test(c))) return sendJson(res, 400, { ok: false, error: 'invalid codes' })
   const uniq = Array.from(new Set(codes))
   return handleMarket(req, res, [MARKET_CLI, 'fundnav', ...uniq],
-    'fundnav:' + uniq.join(','), 5 * 60 * 1000)
+    'fundnav:' + uniq.join(','), 10 * 60 * 1000)
 }
 
 function handleKline(req, res) {
@@ -262,7 +262,7 @@ function handleKline(req, res) {
   } catch { /* ignore */ }
   if (!SYMBOL_RE.test(code)) return sendJson(res, 400, { ok: false, error: 'code invalid' })
   return handleMarket(req, res, [MARKET_CLI, 'kline', code, String(n)],
-    'kline:' + code + ':' + n, 60 * 1000)
+    'kline:' + code + ':' + n, 30 * 60 * 1000)
 }
 
 function handleScreen(req, res) {
@@ -275,7 +275,7 @@ function handleScreen(req, res) {
   if (!['macd', 'bpr', 'overnight'].includes(strategy)) {
     return sendJson(res, 400, { ok: false, error: 'strategy invalid' })
   }
-  return handleMarket(req, res, [SCREEN_CLI, strategy], 'screen:' + strategy, 5 * 60 * 1000)
+  return handleMarket(req, res, [SCREEN_CLI, strategy], 'screen:' + strategy, 10 * 60 * 1000)
 }
 
 // 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。
@@ -332,7 +332,7 @@ async function handleStrategies(req, res) {
       records,
       note: '状态为页面摘要；CONFIRMED 的正式判定以 strategy_confirm_check.py 为准。',
     }
-    cacheSet('strategies', data, 60 * 1000)
+    cacheSet('strategies', data, 5 * 60 * 1000)
     sendJson(res, 200, data)
   } catch (_err) {
     sendJson(res, 502, { ok: false, error: 'strategies unavailable', detail: String(_err).slice(0, 200) })
@@ -359,7 +359,7 @@ async function handleStrategyStats(req, res) {
     const raw = await readFile(STRATEGY_STATS, 'utf8')
     const parsed = JSON.parse(raw)
     const data = { ok: true, available: true, ...parsed }
-    cacheSet('strategyStats', data, 60 * 1000)
+    cacheSet('strategyStats', data, 5 * 60 * 1000)
     sendJson(res, 200, data)
   } catch (err) {
     if (err && err.code === 'ENOENT') {
