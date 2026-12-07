@@ -6,6 +6,8 @@
 //   GET /api/pirs-panel/market/indices                  panel_market.py indices
 //   GET /api/pirs-panel/market/quotes?symbols=a,b,c     panel_market.py quotes（≤10，严格校验）
 //   GET /api/pirs-panel/market/sectors?kind=&order=     panel_market.py sectors
+//   GET /api/pirs-panel/market/kline?code=&n=            panel_market.py kline
+//   GET /api/pirs-panel/market/finance?code=&statement=&periods=  panel_finance.py finance（只读财务）
 // 所有行情/板块均为 LIMITED 只读快照；不构成投资依据。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,6 +17,7 @@ export const name = 'pirs-panel-backend'
 const LEDGER_CLI = '/storage/Users/currentUser/DSHM/股市和基金/Portfolio_Ledger/scripts/ledger_cli.py'
 const MARKET_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_market.py'
 const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/strategy_screen.py'
+const FINANCE_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_finance.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
 const ARGV_SEP = '\u001f'
@@ -278,6 +281,26 @@ function handleScreen(req, res) {
   return handleMarket(req, res, [SCREEN_CLI, strategy], 'screen:' + strategy, 10 * 60 * 1000)
 }
 
+function handleFinance(req, res) {
+  if (!methodGet(req, res)) return
+  let code = ''
+  let statement = 'all'
+  let periods = 4
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    code = String(u.searchParams.get('code') || '').trim()
+    statement = String(u.searchParams.get('statement') || 'all').trim()
+    const rawP = Number(u.searchParams.get('periods') || 4)
+    if (Number.isFinite(rawP)) periods = Math.max(1, Math.min(8, Math.trunc(rawP)))
+  } catch { /* ignore */ }
+  if (!SYMBOL_RE.test(code)) return sendJson(res, 400, { ok: false, error: 'code invalid' })
+  if (!['balance', 'income', 'cashflow', 'all'].includes(statement)) {
+    return sendJson(res, 400, { ok: false, error: 'statement invalid' })
+  }
+  return handleMarket(req, res, [FINANCE_CLI, 'finance', code, statement, String(periods)],
+    'finance:' + code + ':' + statement + ':' + periods, 10 * 60 * 1000)
+}
+
 // 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。
 async function handleStrategies(req, res) {
   if (!methodGet(req, res)) return
@@ -398,6 +421,7 @@ export function apply(ctx) {
     route('/api/pirs-panel/market/minute', handleMinute)
     route('/api/pirs-panel/market/fundnav', handleFundnav)
     route('/api/pirs-panel/market/kline', handleKline)
+    route('/api/pirs-panel/market/finance', handleFinance)
     route('/api/pirs-panel/screen', handleScreen)
   })
 }
