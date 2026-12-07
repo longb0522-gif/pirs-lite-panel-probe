@@ -286,10 +286,12 @@ function handleFinance(req, res) {
   let code = ''
   let statement = 'all'
   let periods = 4
+  let local = false
   try {
     const u = new URL(req.url || '/', 'http://127.0.0.1')
     code = String(u.searchParams.get('code') || '').trim()
     statement = String(u.searchParams.get('statement') || 'all').trim()
+    local = u.searchParams.get('local') === '1'
     const rawP = Number(u.searchParams.get('periods') || 4)
     if (Number.isFinite(rawP)) periods = Math.max(1, Math.min(8, Math.trunc(rawP)))
   } catch { /* ignore */ }
@@ -297,8 +299,10 @@ function handleFinance(req, res) {
   if (!['balance', 'income', 'cashflow', 'all'].includes(statement)) {
     return sendJson(res, 400, { ok: false, error: 'statement invalid' })
   }
-  return handleMarket(req, res, [FINANCE_CLI, 'finance', code, statement, String(periods)],
-    'finance:' + code + ':' + statement + ':' + periods, 10 * 60 * 1000)
+  const argv = [FINANCE_CLI, 'finance', code, statement, String(periods)]
+  if (local) argv.push('--local')
+  return handleMarket(req, res, argv,
+    'finance:' + code + ':' + statement + ':' + periods + ':' + (local ? 'L' : 'F'), 10 * 60 * 1000)
 }
 
 // 策略确认：只读本地 JSONL，不做状态推导以外的改写；状态口径以校验器为准。

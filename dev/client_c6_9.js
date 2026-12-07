@@ -410,7 +410,7 @@ window.__ModuleLoader__.load({
         const titleBox = el('div', 'pp-title-box')
         titleBox.append(
           txt('h2', 'pp-title', 'PIRS 面板'),
-          txt('div', 'pp-sub', '只读 · 五面板 · v0.6.7 · 行情/板块 LIMITED')
+          txt('div', 'pp-sub', '只读 · 五面板 · v0.6.9 · 行情/板块 LIMITED')
         )
         const actions = el('div', 'pp-actions')
         const statusDot = el('span', 'pp-dot')
@@ -1117,6 +1117,72 @@ window.__ModuleLoader__.load({
           })
         }
 
+        const financeCache = {}
+        const yi = (v) => {
+          if (v == null || v === '') return '—'
+          const n = Number(v)
+          if (!Number.isFinite(n)) return '—'
+          return (n / 1e8).toFixed(2) + ' 亿'
+        }
+        const renderFinance = (box, d) => {
+          const st = d.statements || {}
+          let shown = 0
+          ;['income', 'balance', 'cashflow'].forEach((k) => {
+            const s = st[k]
+            if (!s || !s.rows || !s.rows.length) return
+            const r = s.rows[s.rows.length - 1]
+            const card = el('div', 'pp-card')
+            card.appendChild(txt('div', 'pp-k', s.label + ' · ' + (r.REPORT_DATE || '') + '（报告期累计）'))
+            const kv = el('div', 'pp-kv')
+            if (k === 'income') {
+              kv.append(kvRow('营业总收入', yi(r.TOTAL_OPERATE_INCOME)),
+                kvRow('归母净利润', yi(r.PARENT_NETPROFIT)),
+                kvRow('基本每股收益', r.BASIC_EPS == null ? '—' : String(r.BASIC_EPS) + ' 元'))
+            } else if (k === 'balance') {
+              kv.append(kvRow('总资产', yi(r.TOTAL_ASSETS)),
+                kvRow('总负债', yi(r.TOTAL_LIABILITIES)),
+                kvRow('所有者权益', yi(r.TOTAL_EQUITY)))
+            } else {
+              kv.append(kvRow('经营现金流', yi(r.NETCASH_OPERATE)),
+                kvRow('投资现金流', yi(r.NETCASH_INVEST)),
+                kvRow('筹资现金流', yi(r.NETCASH_FINANCE)))
+            }
+            card.appendChild(kv)
+            box.appendChild(card)
+            shown += 1
+          })
+          if (!shown) box.appendChild(note('暂无财务数据（该标的可能未入库且实时抓取失败）。'))
+          else box.appendChild(note('财务口径：东财 F10 报告期累计（非单季度），单位亿元；来源 ' +
+            (d.source === 'pirs_db' ? 'PIRS 本地库' : (d.source === 'mixed' ? '本地库+东财实时' : '东财 F10 实时')) + '（LIMITED）。'))
+        }
+        const loadFinance = (code, box) => {
+          const cached = financeCache[code]
+          if (cached) { renderFinance(box, cached); return }
+          let rendered = false
+          const url = (extra) => '/api/pirs-panel/market/finance?code=' + encodeURIComponent(code) +
+            '&statement=all&periods=4' + (extra || '')
+          box.appendChild(loadingBox('正在读取本地库财务…'))
+          apiGet(url('&local=1'))
+            .then((d) => {
+              const st = (d && d.statements) || {}
+              const has = Object.keys(st).some((k) => ((st[k] && st[k].rows) || []).length > 0)
+              box.textContent = ''
+              if (has) { renderFinance(box, d); rendered = true }
+              else box.appendChild(loadingBox('本地库无该股财务，正在实时抓取（约 5-10 秒）…'))
+              return apiGet(url(''))
+            })
+            .then((d) => {
+              financeCache[code] = d
+              box.textContent = ''
+              renderFinance(box, d)
+            })
+            .catch((e) => {
+              if (rendered) return
+              box.textContent = ''
+              box.appendChild(note('财务读取失败：' + describeError(e)))
+            })
+        }
+
         const renderDetail = () => {
           const d = S.watch.detail
           if (!d) return
@@ -1200,6 +1266,10 @@ window.__ModuleLoader__.load({
             }
           }
           wrap.appendChild(chart)
+
+          const finBox = el('div', 'pp-stack')
+          wrap.appendChild(finBox)
+          loadFinance(entry.code, finBox)
 
           const kv = el('div', 'pp-kv')
           kv.append(
