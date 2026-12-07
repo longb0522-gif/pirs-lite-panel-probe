@@ -18,7 +18,7 @@ const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/sc
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
 const ARGV_SEP = '\u001f'
-const TIMEOUT_SEC = 25
+const TIMEOUT_SEC = 45
 const MAX_STDOUT_BYTES = 256 * 1024
 const MAX_PENDING = 8
 
@@ -184,7 +184,7 @@ async function handleMarket(req, res, argv, cacheKey, ttlMs) {
 }
 
 function handleIndices(req, res) {
-  return handleMarket(req, res, [MARKET_CLI, 'indices'], 'indices', 120 * 1000)
+  return handleMarket(req, res, [MARKET_CLI, 'indices'], 'indices', 5 * 60 * 1000)
 }
 
 function handleQuotes(req, res) {
