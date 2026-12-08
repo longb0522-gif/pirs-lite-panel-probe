@@ -8,6 +8,8 @@
 //   GET /api/pirs-panel/market/sectors?kind=&order=     panel_market.py sectors
 //   GET /api/pirs-panel/market/kline?code=&n=            panel_market.py kline
 //   GET /api/pirs-panel/market/finance?code=&statement=&periods=  panel_finance.py finance（只读财务）
+//   GET /api/pirs-panel/screen?strategy=macd|bpr|overnight|longtou2   strategy_screen.py <strategy>
+//         （longtou2 只读盘后快照 PIRS_Lite/data/longtou2_snapshot.json，不现场跑全市场）
 // 所有行情/板块均为 LIMITED 只读快照；不构成投资依据。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -20,6 +22,7 @@ const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/sc
 const FINANCE_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_finance.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
+const LONGTOU2_BT = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/longtou2_backtest.json'
 const ARGV_SEP = '\u001f'
 const TIMEOUT_SEC = 45
 const MAX_STDOUT_BYTES = 256 * 1024
@@ -275,7 +278,7 @@ function handleScreen(req, res) {
     const u = new URL(req.url || '/', 'http://127.0.0.1')
     strategy = String(u.searchParams.get('strategy') || '').trim()
   } catch { /* ignore */ }
-  if (!['macd', 'bpr', 'overnight'].includes(strategy)) {
+  if (!['macd', 'bpr', 'overnight', 'longtou2'].includes(strategy)) {
     return sendJson(res, 400, { ok: false, error: 'strategy invalid' })
   }
   return handleMarket(req, res, [SCREEN_CLI, strategy], 'screen:' + strategy, 10 * 60 * 1000)
@@ -369,6 +372,50 @@ async function handleStrategies(req, res) {
 }
 
 // 策略回测快照：只读本地 JSON（由 strategy_stats.py 生成）；不存在时返回 available:false。
+// 龙头二波样本回测快照：只读 JSON（由 longtou2_backtest.py 生成），强制带“无统计功效”提示。
+async function handleLongtou2Backtest(req, res) {
+  if (!methodGet(req, res)) return
+  let force = false
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    force = u.searchParams.get('force') === '1'
+    const strategy = String(u.searchParams.get('strategy') || '').trim()
+    if (strategy && strategy !== 'longtou2') {
+      return sendJson(res, 400, { ok: false, error: 'strategy invalid' })
+    }
+  } catch { /* ignore */ }
+  if (!force) {
+    const hit = cacheGet('longtou2bt')
+    if (hit) { sendJson(res, 200, hit); return }
+  }
+  const release = enterQueue(res)
+  if (!release) return
+  try {
+    const raw = await readFile(LONGTOU2_BT, 'utf8')
+    const parsed = JSON.parse(raw)
+    const data = {
+      ok: true,
+      available: true,
+      ...parsed,
+      warning: '样本回测仅作信号质量参考：n 很小，不得当作收益预期，也不构成买卖指令。',
+    }
+    cacheSet('longtou2bt', data, 5 * 60 * 1000)
+    sendJson(res, 200, data)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      sendJson(res, 200, {
+        ok: true,
+        available: false,
+        note: '尚未生成龙头二波回测快照（PIRS_Lite/data/longtou2_backtest.json）。',
+      })
+    } else {
+      sendJson(res, 502, { ok: false, error: 'longtou2 backtest unavailable', detail: String(err).slice(0, 200) })
+    }
+  } finally {
+    release()
+  }
+}
+
 async function handleStrategyStats(req, res) {
   if (!methodGet(req, res)) return
   let force = false
@@ -419,6 +466,7 @@ export function apply(ctx) {
     route('/api/pirs-panel/cash', (req, res) => handleRead(req, res, 'cash_summary'))
     route('/api/pirs-panel/strategies', handleStrategies)
     route('/api/pirs-panel/strategy-stats', handleStrategyStats)
+    route('/api/pirs-panel/strategy-backtest', handleLongtou2Backtest)
     route('/api/pirs-panel/market/indices', handleIndices)
     route('/api/pirs-panel/market/quotes', handleQuotes)
     route('/api/pirs-panel/market/sectors', handleSectors)
