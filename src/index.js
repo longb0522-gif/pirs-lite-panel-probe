@@ -9,7 +9,7 @@
 //   GET /api/pirs-panel/market/kline?code=&n=            panel_market.py kline
 //   GET /api/pirs-panel/market/finance?code=&statement=&periods=  panel_finance.py finance（只读财务）
 //   GET /api/pirs-panel/screen?strategy=macd|bpr|overnight|longtou2   strategy_screen.py <strategy>
-//         （longtou2 只读盘后快照 PIRS_Lite/data/longtou2_snapshot.json，不现场跑全市场）
+//         （longtou2 只读盘后快照 面板数据/longtou2_snapshot.json，不现场跑全市场）
 // 所有行情/板块均为 LIMITED 只读快照；不构成投资依据。
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
