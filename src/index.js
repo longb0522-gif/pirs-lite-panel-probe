@@ -21,7 +21,7 @@ const MARKET_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/sc
 const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/strategy_screen.py'
 const FINANCE_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_finance.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
-const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
+const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/面板数据/strategy_stats.json'
 const LONGTOU2_BT = '/storage/Users/currentUser/DSHM/股市和基金/面板数据/longtou2_backtest.json'
 const TRACK_INDEX_JSON = '/storage/Users/currentUser/DSHM/股市和基金/面板数据/track_index.json'
 const ARGV_SEP = '\u001f'
@@ -473,7 +473,7 @@ async function handleStrategyStats(req, res) {
       sendJson(res, 200, {
         ok: true,
         available: false,
-        note: '尚未生成策略回测快照（PIRS_Lite/data/strategy_stats.json）。',
+        note: '尚未生成策略回测快照（面板数据/strategy_stats.json）。',
       })
     } else {
       sendJson(res, 502, { ok: false, error: 'strategy stats unavailable', detail: String(err).slice(0, 200) })
