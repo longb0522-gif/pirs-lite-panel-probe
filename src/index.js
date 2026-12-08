@@ -23,6 +23,7 @@ const FINANCE_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/s
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
 const LONGTOU2_BT = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/longtou2_backtest.json'
+const TRACK_INDEX_JSON = '/storage/Users/currentUser/DSHM/股市和基金/pirs-panel-backend/data/track_index.json'
 const ARGV_SEP = '\u001f'
 const TIMEOUT_SEC = 45
 const MAX_STDOUT_BYTES = 256 * 1024
@@ -416,6 +417,38 @@ async function handleLongtou2Backtest(req, res) {
   }
 }
 
+// 基金 → 跟踪指数代理映射：只读数据文件（pirs-panel-backend/data/track_index.json），不含业务逻辑。
+async function handleTrackIndex(req, res) {
+  if (!methodGet(req, res)) return
+  let force = false
+  try {
+    const u = new URL(req.url || '/', 'http://127.0.0.1')
+    force = u.searchParams.get('force') === '1'
+  } catch { /* ignore */ }
+  if (!force) {
+    const hit = cacheGet('trackIndex')
+    if (hit) { sendJson(res, 200, hit); return }
+  }
+  const release = enterQueue(res)
+  if (!release) return
+  try {
+    const raw = await readFile(TRACK_INDEX_JSON, 'utf8')
+    const parsed = JSON.parse(raw)
+    const data = { ok: true, available: true, ...parsed }
+    cacheSet('trackIndex', data, 10 * 60 * 1000)
+    sendJson(res, 200, data)
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      sendJson(res, 200, { ok: true, available: false, map: {}, not_applicable: {},
+        note: '尚未登记基金跟踪指数映射（pirs-panel-backend/data/track_index.json）。' })
+    } else {
+      sendJson(res, 502, { ok: false, error: 'track index unavailable', detail: String(err).slice(0, 200) })
+    }
+  } finally {
+    release()
+  }
+}
+
 async function handleStrategyStats(req, res) {
   if (!methodGet(req, res)) return
   let force = false
@@ -467,6 +500,7 @@ export function apply(ctx) {
     route('/api/pirs-panel/strategies', handleStrategies)
     route('/api/pirs-panel/strategy-stats', handleStrategyStats)
     route('/api/pirs-panel/strategy-backtest', handleLongtou2Backtest)
+    route('/api/pirs-panel/market/track-index', handleTrackIndex)
     route('/api/pirs-panel/market/indices', handleIndices)
     route('/api/pirs-panel/market/quotes', handleQuotes)
     route('/api/pirs-panel/market/sectors', handleSectors)
