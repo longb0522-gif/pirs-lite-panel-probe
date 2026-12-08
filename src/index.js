@@ -22,7 +22,7 @@ const SCREEN_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/sc
 const FINANCE_CLI = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/scripts/panel_finance.py'
 const STRATEGY_JSONL = '/storage/Users/currentUser/DSHM/股市和基金/策略确认/confirmations.jsonl'
 const STRATEGY_STATS = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/strategy_stats.json'
-const LONGTOU2_BT = '/storage/Users/currentUser/DSHM/股市和基金/PIRS_Lite/data/longtou2_backtest.json'
+const LONGTOU2_BT = '/storage/Users/currentUser/DSHM/股市和基金/面板数据/longtou2_backtest.json'
 const TRACK_INDEX_JSON = '/storage/Users/currentUser/DSHM/股市和基金/面板数据/track_index.json'
 const ARGV_SEP = '\u001f'
 const TIMEOUT_SEC = 45
@@ -407,7 +407,7 @@ async function handleLongtou2Backtest(req, res) {
       sendJson(res, 200, {
         ok: true,
         available: false,
-        note: '尚未生成龙头二波回测快照（PIRS_Lite/data/longtou2_backtest.json）。',
+        note: '尚未生成龙头二波回测快照（面板数据/longtou2_backtest.json）。',
       })
     } else {
       sendJson(res, 502, { ok: false, error: 'longtou2 backtest unavailable', detail: String(err).slice(0, 200) })
